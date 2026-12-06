@@ -1,0 +1,15 @@
+{
+  "version": "2.1.1",
+  "min_shell": "2.0.0",
+  "notes": "Order of service: an item opened early (before the service) no longer holds the songs; moving on through earlier items in order lets go of a wrong item; Next Steps now closes at the end of the service.",
+  "files": {
+    "server.js": {
+      "url": "https://raw.githubusercontent.com/thestealthgoat/service-status/main/update/files/2.1.1/server.js",
+      "sha256": "bfc36b44afd44c90a0152ff3c386064c511a3af2a9c0f1de9e608b48efb8ead5"
+    },
+    "index.html": {
+      "url": "https://raw.githubusercontent.com/thestealthgoat/service-status/main/update/files/2.1.1/index.html",
+      "sha256": "f048f982f34067eb489f9bbd132b5e339adc1b959ba6c1e3aef5c9a24c11d335"
+    }
+  }
+}

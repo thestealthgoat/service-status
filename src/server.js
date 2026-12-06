@@ -269,7 +269,7 @@ class PCO {
 }
 
 // ------------------------------------------------------------------ state
-const TRACK = { msgPct: {}, msgFar: {}, unlock: false, msgUuid: null, msgStarted: null, msgStarts: {}, svcKey: null, cur: null, curStart: null, pend: null, pendSince: null, lastSeen: null, done: false };
+const TRACK = { msgPct: {}, msgFar: {}, unlock: false, msgUuid: null, msgStarted: null, msgStarts: {}, svcKey: null, cur: null, curStart: null, pend: null, pendSince: null, lastSeen: null, done: false, back: null };
 
 // Remembers when each Planning Center item actually started/ended, so "vs plan" keeps counting while an
 // item runs long, and projections use real lengths (earlier service today, else the median of past Sundays).
@@ -444,9 +444,12 @@ function advanceFar(f, cur, now) {
   else if (cur > f.far && (cur - f.far <= 3 || now - f.since >= 5000)) f.far = cur;
   return f;
 }
-// Order: going back to an earlier item is a correction only if the later one was current for under a minute
-// (or Unlock was pressed); otherwise the later item stays current and the earlier one is shown as "back in".
-const backMoveAllowed = (curStart, now, unlock) => !!unlock || now - curStart < 60000;
+// Order: going back to an earlier item normally keeps the later one current (song 3 again during Close Worship).
+// It's a correction instead when the later item was current for under a minute, when Unlock was pressed, when the
+// later item isn't due for another 10 minutes (someone was checking it before the service: Nov 29, 8:49), or when
+// ProPresenter is moving on through the earlier items in order (inOrder: song 2 for a minute, then song 3).
+const backMoveAllowed = (curStart, now, unlock, curPlanned, inOrder) =>
+  !!unlock || now - curStart < 60000 || (curPlanned > 0 && now < curPlanned - 600000) || !!inOrder;
 // Is this the item's own video (show its length)? At least a quarter of the planned length: Church News 1:37 in a
 // 4:00 slot is; a 12 s name video, a pre-service loop in a 20 min block or a song's motion background is not.
 const videoIsItem = (secs, plannedSecs) => !(plannedSecs > 0 && secs < 0.25 * plannedSecs);
@@ -707,7 +710,7 @@ function buildState(cfg, pp, pco, store) {
   const rehearsal = !!(start && now < start.getTime() - 20 * 60000);
   const svcName = (svc || 'service') + (rehearsal ? ' rehearsal' : '');
   if (TRACK.svcKey !== dayKey + ' ' + svcName)
-    Object.assign(TRACK, { svcKey: dayKey + ' ' + svcName, cur: null, curStart: null, curSince: null, pend: null, pendSince: null, lastSeen: null, done: false });
+    Object.assign(TRACK, { svcKey: dayKey + ' ' + svcName, cur: null, curStart: null, curSince: null, pend: null, pendSince: null, lastSeen: null, done: false, back: null });
   const runs = store.svc(dayKey, svcName);
   runs.rehearsal = rehearsal;
   const keys = rows.map((r, i) => rowKeyOf(rows, i));
@@ -739,9 +742,14 @@ function buildState(cfg, pp, pco, store) {
   }
 
   state.hold = null;
+  // while a later item is held: which earlier item is live, since when, and the one before it (to spot "in order")
+  if (seen !== null && TRACK.cur !== null && seen < TRACK.cur) {
+    const b = TRACK.back;
+    if (!b || b.row !== seen) TRACK.back = { row: seen, since: now, from: b && seen > b.row && now - b.since >= 60000 ? b : null };
+  } else TRACK.back = null;
   if (seen !== null && seen !== TRACK.cur) {
-    const back = TRACK.cur !== null && seen < TRACK.cur;
-    if (back && !backMoveAllowed(TRACK.curSince || TRACK.curStart, now, TRACK.unlock)) {
+    const back = TRACK.cur !== null && seen < TRACK.cur, inOrder = !!(back && TRACK.back?.from);
+    if (back && !backMoveAllowed(TRACK.curSince || TRACK.curStart, now, TRACK.unlock, rows[TRACK.cur].planned_ts, inOrder)) {
       // furthest point wins: song 3 again during Close Worship keeps Close Worship current (its clock keeps running)
       state.hold = { item: rows[TRACK.cur].title, live: rows[seen].title }; TRACK.pend = null;
     } else {
@@ -751,6 +759,11 @@ function buildState(cfg, pp, pco, store) {
         const rec = runs.rows[keys[seen]];
         if (back) {     // the later item(s) were the wrong item or test clicks: forget them, and pick the earlier item back up
           for (let j = seen + 1; j < rows.length; j++) if (runs.rows[keys[j]]) store.discard(runs, keys[j], rows[j]);
+          const prev = inOrder && TRACK.back.from.row, pr = prev !== false && runs.rows[keys[prev]];
+          if (pr && pr.start) {   // in order: the earlier item ran until this one came up (relearn its length)
+            const st = pr.start; store.discard(runs, keys[prev], rows[prev]); store.begin(runs, keys[prev], st);
+            store.finish(runs, keys[prev], TRACK.back.since, rows[prev], cfg.demo);
+          }
           TRACK.curStart = rec && rec.start ? rec.start : TRACK.pendSince;
         } else {
           if (TRACK.cur !== null) store.finish(runs, keys[TRACK.cur], TRACK.pendSince, rows[TRACK.cur], cfg.demo);
@@ -766,7 +779,10 @@ function buildState(cfg, pp, pco, store) {
 
   // last item of the service and ProPresenter has moved off it for 30 s -> service is over, freeze
   const timeline = rows.map((r, i) => i).filter(i => rows[i].planned_ts && rows[i].type !== 'header');
-  const lastRow = timeline.length ? timeline[timeline.length - 1] : null;
+  const ppRows = new Set();
+  for (const m of alignOrder((pp.playlist?.items || []).filter(it => it.type !== 'header'), rows).values()) if (!m.guess) ppRows.add(m.row);
+  const shown = timeline.filter(i => ppRows.has(i));     // "Close Service" with no slides of its own isn't the end: Next Steps is
+  const lastRow = shown.length ? shown[shown.length - 1] : timeline.length ? timeline[timeline.length - 1] : null;
   if (TRACK.cur !== null && TRACK.cur === lastRow && seen !== TRACK.cur && TRACK.lastSeen && now - TRACK.lastSeen > 30000 && !TRACK.done) {
     store.finish(runs, keys[TRACK.cur], TRACK.lastSeen, rows[TRACK.cur], cfg.demo); TRACK.done = true;
   }
