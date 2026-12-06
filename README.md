@@ -1,6 +1,8 @@
 # Service Status
 
-A live **“where are we in the service?”** screen for the production booth, iPads and phones — built at The Family Church (Lafayette, LA) and free for any church that runs **ProPresenter 7** (and optionally **Planning Center Services**).
+By [Clay & Cable](https://clayandcable.com) · Download and details: [clayandcable.com/service-status](https://clayandcable.com/service-status)
+
+A live **“where are we in the service?”** screen for the production booth, iPads and phones — built at a church in Lafayette, Louisiana, and free for any church that runs **ProPresenter 7** (and optionally **Planning Center Services**).
 
 - **The message:** which point the pastor is on, % through, a timeline with the points marked, projected finish vs. your message timer.
 - **Songs:** which section the band is in (Verse 1, Chorus, Bridge…) from your ProPresenter slide groups, and time vs. planned.
