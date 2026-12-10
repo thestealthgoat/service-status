@@ -14,6 +14,9 @@ ELECTRON="${1:-45.2.1}"
 VER=$(node -p "require('./src/package.json').version")
 OUT="dist/$VER"
 PROFILE="service-status"
+# the update key: without it the app would refuse every update (2.2+ only installs signed updates)
+[ -f src/feed-public-key.pem ] || { echo "src/feed-public-key.pem missing: run  node tools/make_feed_key.js  once (see docs/RELEASE-2.2.0.md)"; exit 1; }
+if grep -q PRIVATE src/feed-public-key.pem; then echo "src/feed-public-key.pem holds a PRIVATE key: stop, delete it, and make a new key pair"; exit 1; fi
 APP_ID=$(security find-identity -v -p codesigning | grep -m1 "Developer ID Application:" | awk '{print $2}')
 PKG_ID=$(security find-identity -v | grep -m1 "Developer ID Installer:" | awk '{print $2}')
 [ -n "$APP_ID" ] && [ -n "$PKG_ID" ] || { echo "Developer ID Application/Installer certificate missing or not trusted"; exit 1; }
