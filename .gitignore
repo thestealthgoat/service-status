@@ -8,3 +8,7 @@ dist/
 runs.json
 dev-config.json
 config.json
+# signing keys never go in the repo; only the public key the app is built with
+*.pem
+*.key
+!src/feed-public-key.pem
