@@ -26,6 +26,11 @@
   .modal { padding-top: calc(16px + env(safe-area-inset-top, 0)) !important; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0)) !important; }
   .late { color: var(--late); } .good { color: var(--good); } .mute { color: var(--mute); }
   .hidden { display: none !important; }
+  /* "Not live" notice: the data on screen stopped updating (network, the booth Mac, or the app). Text, not just colour. */
+  .stale { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 50; max-width: calc(100vw - 24px);
+    background: var(--panel); color: var(--text); border: 2px solid var(--late); border-radius: 10px; padding: 8px 16px;
+    font-size: 18px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 24px rgba(0,0,0,.5); }
+  body.tv .stale, body.stage .stale { font-size: max(18px, 2.4vw); padding: .4em 1em; top: 1.2vw; }
 
   /* top bar */
   .top { display: flex; align-items: center; gap: 14px; padding: 16px 32px; color: var(--mute); font-size: 17px; flex: none; }
@@ -376,6 +381,7 @@
     <div class="corner"><div class="k">Message</div><div class="mpct" id="mpct">—</div></div>
   </aside>
 </div>
+<div class="stale hidden" id="stale" role="status" aria-live="polite"></div>
 <div class="foot"><span id="upd" class="hidden"></span><span id="phone"></span><span id="pconote"></span><span class="err" id="err"></span></div>
 
 <div id="tv">
@@ -573,11 +579,15 @@ const hdr = (r, prev) => prefs.headers && r._sec && (!prev || prev._sec !== r._s
 function updAction(a) { fetch('/api/update', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ action: a }) }); }
 function showVersion() {
   const u = lastUpdate; if (!u) { $('s_ver').textContent = ''; return; }
+  // 2.2 shells install a downloaded update by themselves only on a quiet weeknight; 2.1 shells use it from the next restart
+  const quiet = u.rolled_back !== undefined;
   const st = { current: 'Up to date', checking: 'Checking for updates…', downloading: 'Downloading update…', idle: '',
-    ready: 'Update ' + u.ready + ' downloaded — restart to use it', reinstall: 'Version ' + u.latest + ' needs the new installer',
-    error: 'Couldn’t check for updates' }[u.status] || '';
-  const html = 'Version ' + esc(u.running) + (st ? ' · ' + esc(st) : '') +
-    (u.status === 'ready' ? '<button type="button" class="linkbtn" onclick="updAction(\'restart\')">Restart now</button>'
+    ready: 'Update ' + u.ready + ' downloaded — ' + (quiet ? 'installs by itself on a quiet weeknight (never on the weekend or near a service)' : 'restart to use it'),
+    reinstall: 'Version ' + u.latest + ' needs the new installer',
+    error: 'Couldn’t check for updates' + (u.error ? ': ' + u.error : '') }[u.status] || '';
+  const rb = u.rolled_back ? ' · Version ' + u.rolled_back.version + ' was rolled back to ' + u.rolled_back.to + (u.rolled_back.reason ? ' (' + u.rolled_back.reason + ')' : '') : '';
+  const html = 'Version ' + esc(u.running) + (st ? ' · ' + esc(st) : '') + esc(rb) + (u.on_probation ? ' · being checked for its first 10 minutes' : '') +
+    (u.status === 'ready' ? '<button type="button" class="linkbtn" onclick="updAction(\'restart\')">' + (quiet ? 'Install and restart now' : 'Restart now') + '</button>'
                           : '<button type="button" class="linkbtn" onclick="updAction(\'check\')">Check now</button>');
   if ($('s_ver').innerHTML !== html) $('s_ver').innerHTML = html;
 }
@@ -638,13 +648,13 @@ function holdLine(s, noButton) {
   const txt = hd ? 'Holding at <b>' + esc(splitTitle(hd.item).name) + '</b> · ProPresenter is on ' + esc(splitTitle(hd.live).name)
                  : 'Holding at slide <b>' + mh.at + '</b> · live is slide ' + mh.live;
   const armed = Date.now() < unlockArm;
-  return '<div class="holdline">' + '<span>' + txt + '</span>' + (noButton ? '' : '<button type="button" class="unlockbtn' + (armed ? ' armed' : '') +
+  return '<div class="holdline">' + '<span>' + txt + '</span>' + (noButton || !s.can_edit ? '' : '<button type="button" class="unlockbtn' + (armed ? ' armed' : '') +
     '" onclick="unlockTap()">' + (armed ? 'Tap again to unlock' : 'Unlock') + '</button>') + '</div>';
 }
 async function unlockTap() {
   if (Date.now() < unlockArm) {
     unlockArm = 0;
-    try { await fetch('/api/unlock', { method: 'POST' }); } catch (e) {}
+    try { await fetch('/api/unlock', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' }); } catch (e) {}
   } else { unlockArm = Date.now() + 4000; setTimeout(() => { if (lastState) render(lastState); }, 4100); }
   if (lastState) render(lastState);
 }
@@ -662,7 +672,7 @@ function nowPanel(s, r) {
     if (m.current_text) h += '<div class="line">' + esc(m.current_text.split('\n')[0]) + '</div>';
     h += timeline(m.pct, marks, on, false);
     const pc = m.pace_secs == null ? '' : (m.pace_secs > 60 ? 'late' : 'good');
-    h += '<div class="r2"><span>Finish <b class="' + pc + '">' + esc(m.projected_finish || 'reading pace…') + '</b></span>' +
+    h += '<div class="r2"><span>Finish <b class="' + pc + '">' + esc(m.check ? 'before the service' : (m.projected_finish || 'reading pace…')) + '</b></span>' +
          (m.pace ? '<span>Pace <b class="' + pc + '">' + esc(m.pace) + '</b></span>' : '') +
          '<span>Slide <b>' + ((m.index ?? 0) + 1) + '/' + m.count + '</b></span>' +
          '<span>In message <b>' + esc(m.elapsed || '—') + '</b></span></div>';
@@ -712,7 +722,8 @@ function render(s) {
   const showUpd = u && (u.status === 'ready' || u.status === 'reinstall');
   $('upd').classList.toggle('hidden', !showUpd);
   if (showUpd) $('upd').innerHTML = u.status === 'ready'
-    ? 'Update ' + esc(u.ready) + ' is ready <button onclick="updAction(\'restart\')">Restart to update</button>'
+    ? (u.rolled_back !== undefined ? 'Update ' + esc(u.ready) + ' downloaded · installs on a quiet weeknight, or from Settings'
+                                   : 'Update ' + esc(u.ready) + ' is ready <button onclick="updAction(\'restart\')">Restart to update</button>')
     : 'Version ' + esc(u.latest) + ' needs the new installer <button onclick="updAction(\'installer\')">Get it</button>';
   if (!$('modal').classList.contains('hidden')) showVersion();
   $('phone').innerHTML = (s.urls && s.urls.length) ? 'Phones &amp; iPads: <b>' + esc(s.urls[0]) + '/mobile</b> · TV: <b>' + esc(s.urls[0]) + '/tv</b>' : '';
@@ -899,11 +910,32 @@ new MutationObserver(() => {
   document.querySelectorAll('.modal.hidden').forEach(m => { if (m.dataset.focused) { delete m.dataset.focused; if (sheetOpener) sheetOpener.focus(); } });
 }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal:not(.hidden)').forEach(m => m.classList.add('hidden')); });
+// Every second: the latest from the booth Mac. A request that takes over 4 s is given up. When nothing new has come
+// for 5 s (no answer, or the app's own data stopped updating), every screen says so: "Not live · last update 0:12 ago".
+let lastLive = Date.now(), inFlight = false;
 async function tick() {
-  try { const r = await fetch('/api/state', {cache: 'no-store'}); render(await r.json()); }
-  catch (e) { $('err').textContent = 'Lost connection to the status app'; }
+  if (inFlight) return;
+  inFlight = true;
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const t = setTimeout(() => { if (ctl) ctl.abort(); }, 4000);
+  try {
+    const r = await fetch('/api/state', ctl ? { cache: 'no-store', signal: ctl.signal } : { cache: 'no-store' });
+    const s = await r.json();
+    render(s);
+    window.__ssRendered = Date.now();               // the app shell checks this after an update (it loaded and drew)
+    if (!s.fatal && !(s.age_ms > 5000)) lastLive = Date.now() - (s.age_ms > 0 ? s.age_ms : 0);
+  } catch (e) { $('err').textContent = 'Lost connection to the status app'; }
+  finally { clearTimeout(t); inFlight = false; }
+  staleCheck();
 }
-tick(); setInterval(tick, 1000);
+function staleCheck() {
+  const ago = Math.round((Date.now() - lastLive) / 1000), on = ago >= 5;
+  $('stale').classList.toggle('hidden', !on);
+  // update the text every 5 s, so screen readers aren't read a new number every second
+  if (on && (!$('stale').textContent || ago % 5 === 0)) $('stale').textContent = 'Not live · last update ' + mmss(ago) + ' ago';
+  if (!on && $('stale').textContent) $('stale').textContent = '';
+}
+tick(); setInterval(tick, 1000); setInterval(staleCheck, 1000);
 
 // ---- Settings → Plan to show: Automatic, or a plan picked by hand (until midnight)
 let manualSaved = null;
