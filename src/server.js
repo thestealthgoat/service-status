@@ -269,7 +269,7 @@ class PCO {
 }
 
 // ------------------------------------------------------------------ state
-const TRACK = { msgPct: {}, msgFar: {}, unlock: false, msgUuid: null, msgStarted: null, msgStarts: {}, svcKey: null, cur: null, curStart: null, pend: null, pendSince: null, lastSeen: null, done: false, back: null };
+const TRACK = { msgPct: {}, msgFar: {}, unlock: false, msgUuid: null, msgStarted: null, msgStarts: {}, svcDone: {}, msgLast: {}, svcKey: null, cur: null, curStart: null, pend: null, pendSince: null, lastSeen: null, done: false, back: null };
 
 // Remembers when each Planning Center item actually started/ended, so "vs plan" keeps counting while an
 // item runs long, and projections use real lengths (earlier service today, else the median of past Sundays).
@@ -385,13 +385,19 @@ function manualTimes(times, m, now = new Date()) {
   return (one.length ? one : moved).map(({ name, starts_at }) => ({ name, starts_at }));
 }
 
-function serviceStart(pco) {
-  if (!pco?.times?.length) return [null, null];
-  const now = Date.now();
-  let best = null;
-  for (const t of pco.times) { const st = new Date(t.starts_at); if (st.getTime() <= now + 15 * 60000) best = st; }
-  if (!best) best = new Date(pco.times[0].starts_at);
-  return [best, hourName(best)];
+// Which service is "now": the latest one that has started (before the first one: the first one). The next service
+// takes over 15 minutes before it starts, but only once the earlier one has finished (finished(start, name): its order
+// reached the end, or its message ended 5+ minutes ago), and at its own start time at the latest. So a 9 AM message
+// still running at 10:15 isn't restarted for a 10:30 service.
+function serviceStart(pco, now = Date.now(), finished = null) {
+  const ts = (pco?.times || []).map(t => new Date(t.starts_at)).filter(d => !isNaN(d)).sort((a, b) => a - b);
+  if (!ts.length) return [null, null];
+  let i = -1;
+  for (let k = 0; k < ts.length; k++) if (ts[k].getTime() <= now) i = k;
+  if (i < 0) return [ts[0], hourName(ts[0])];
+  const nx = ts[i + 1];
+  if (nx && nx.getTime() - now <= 15 * 60000 && finished && finished(ts[i], hourName(ts[i]))) return [nx, hourName(nx)];
+  return [ts[i], hourName(ts[i])];
 }
 function hourName(d) { const h = d.getHours(); return `${((h + 11) % 12) + 1}${h < 12 ? 'AM' : 'PM'}`; }
 
@@ -580,6 +586,12 @@ class VideoLengths {
 
 function buildState(cfg, pp, pco, store) {
   const now = Date.now();
+  const dayKey = isoDay(new Date());
+  // which service it is (see serviceStart): the earlier one is finished when its order reached the end, or its message
+  // ended 5+ minutes ago
+  const svcFinished = (_st, name) => { const k = dayKey + ' ' + name, m = TRACK.msgLast[k];
+    return !!TRACK.svcDone[k] || (m != null && now - m > 5 * 60000); };
+  const [start, svc] = serviceStart(pco, now, svcFinished);
   const state = { now: clockSec(new Date()), pp: { ok: !!pp.ok, error: pp.error || null },
     pco: { enabled: !!pco, error: pco?.error || null, series: pco?.series, dates: pco?.dates, service_type: pco?.service_type || null, title: pco?.title || null, note: pco?.note || null, manual: pco?.manual || null }, demo: !!cfg.demo };
 
@@ -610,9 +622,15 @@ function buildState(cfg, pp, pco, store) {
   const byRow = TRACK.curTitle && MSG_WORDS.test(TRACK.curTitle) && TRACK.curDeck === pid.uuid;
   const isMsg = !!pid.uuid && (byPattern || MSG_WORDS.test(plName) || MSG_WORDS.test(pid.name || '') || byRow);
   let msg = null;
+  // The message is live only once the service has started (and until its order reached the end). Before that, someone
+  // clicking through the deck (a tech checking slides at 7:45) is a check: it's tracked under its own key, so it never
+  // sets the message's start time or pins its furthest slide, and the live message starts fresh at the service.
+  // With no Planning Center service times there's nothing to go by: always live (as before).
+  const msgLive = !start || (now >= start.getTime() && !TRACK.svcDone[dayKey + ' ' + svc]);
   if (isMsg && slides.length) {
-    const mk = isoDay(new Date()) + ' ' + (serviceStart(pco)[1] || '') + ' ' + pid.uuid;
+    const mk = dayKey + ' ' + (svc || '') + (msgLive ? '' : ' check') + ' ' + pid.uuid;
     if (TRACK.msgUuid !== mk) { TRACK.msgUuid = mk; TRACK.msgStarted = (TRACK.msgStarts[mk] ||= now); }
+    if (msgLive && svc) TRACK.msgLast[dayKey + ' ' + svc] = now;
     let points = slides.map((s, i) => [i, s.label]).filter(([, l]) => /^Point\s*\d+/i.test(l));
     if (!points.length) { let prevG = null; points = slides.map((s, i) => { const g = s.group; const hit = g !== prevG && /^Point\s*\d+/i.test(g || ''); prevG = g; return hit ? [i, g] : null; }).filter(Boolean); }
     if (!points.length) points = slides.map((s, i) => { const m = s.text.match(/^(\d+)\.\s/); return m ? [i, 'Point ' + m[1]] : null; }).filter(Boolean);
@@ -629,7 +647,8 @@ function buildState(cfg, pp, pco, store) {
       count: slides.length, pct: at === null ? 0 : (pos[at] ?? 100),
       points: points.map(([i, l]) => ({ at: pos[i] ?? 100, label: l })), point_now: pointNow, point_count: points.length,
       current_label: labOf(cur), current_text: cur !== null && slides[cur] ? slides[cur].text : '',
-      next_label: labOf((cur || 0) + 1), elapsed: TRACK.msgStarted ? fmtSecs((now - TRACK.msgStarted) / 1000) : null };
+      next_label: labOf((cur || 0) + 1), elapsed: msgLive && TRACK.msgStarted ? fmtSecs((now - TRACK.msgStarted) / 1000) : null,
+      check: !msgLive };
   }
   // timers
   state.timers = (pp.timers || []).map(t => ({ name: t.id?.name || t.name, time: t.time, state: t.state }));
@@ -642,7 +661,7 @@ function buildState(cfg, pp, pco, store) {
 
   // pace: how far through the deck vs how long he's been going -> projected finish, vs the Message Timer target
   if (msg) {
-    const elapsed = TRACK.msgStarted ? (now - TRACK.msgStarted) / 1000 : 0;
+    const elapsed = msgLive && TRACK.msgStarted ? (now - TRACK.msgStarted) / 1000 : 0;
     const frac = msg.pct / 100;
     if (elapsed > 90 && frac > 0.08) {
       const remaining = elapsed / frac - elapsed;
@@ -665,8 +684,8 @@ function buildState(cfg, pp, pco, store) {
     state.deck = { name: pid.name || '', index: cur, count: slides.length, pct: 100 * cur / last, marks: marks.length > 1 ? marks : [], section: sec };
   }
   // message % stays on screen after the message ends (per service)
-  const mpk = isoDay(new Date()) + ' ' + (serviceStart(pco)[1] || '');
-  if (msg) TRACK.msgPct[mpk] = msg.pct;
+  const mpk = dayKey + ' ' + (svc || '');
+  if (msg && msgLive) TRACK.msgPct[mpk] = msg.pct;
   state.message_pct = TRACK.msgPct[mpk] ?? null;
 
   // rundown
@@ -681,7 +700,6 @@ function buildState(cfg, pp, pco, store) {
     if (it.type === 'header' && /^resources\b/.test(norm(it.title))) break;
     pcoItems.push(it);
   }
-  const [start, svc] = serviceStart(pco);
   state.service = svc;
   const rows = [];
   const hm = ts => clock(new Date(ts)).replace(/\s?[AP]M$/i, '');
@@ -705,7 +723,6 @@ function buildState(cfg, pp, pco, store) {
   }
 
   // ---- which Planning Center item is on now (sticky, forward-biased, debounced)
-  const dayKey = isoDay(new Date());
   // more than 20 min before the service starts = rehearsal: tracked separately, never counted as the service
   const rehearsal = !!(start && now < start.getTime() - 20 * 60000);
   const svcName = (svc || 'service') + (rehearsal ? ' rehearsal' : '');
@@ -785,6 +802,7 @@ function buildState(cfg, pp, pco, store) {
   const lastRow = shown.length ? shown[shown.length - 1] : timeline.length ? timeline[timeline.length - 1] : null;
   if (TRACK.cur !== null && TRACK.cur === lastRow && seen !== TRACK.cur && TRACK.lastSeen && now - TRACK.lastSeen > 30000 && !TRACK.done) {
     store.finish(runs, keys[TRACK.cur], TRACK.lastSeen, rows[TRACK.cur], cfg.demo); TRACK.done = true;
+    if (!rehearsal && svc) TRACK.svcDone[dayKey + ' ' + svc] = true;      // lets the next service take over (serviceStart)
   }
   const curRow = TRACK.cur;
   rows.forEach((r, i) => { r.current = i === curRow && !TRACK.done; });
@@ -899,6 +917,21 @@ function demoPCO() {
 // 180x180 home-screen icon for iPhone/iPad (no transparent corners, so iOS doesn't add a black border)
 const TOUCH_ICON = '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';
 
+// ------------------------------------------------------------------ who may change things
+const LOOPBACK_ADDR = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
+const isLocalRequest = req => LOOPBACK_ADDR.includes(req.socket && req.socket.remoteAddress) && LOOPBACK_HOST.test(String(req.headers.host || ''));
+// A POST is accepted only from the booth Mac's own page: local (above), sent as JSON (a web page elsewhere can't send
+// JSON here without asking first, and this server never says yes), and, when the browser names the page it came from
+// (Origin), that page is this one. Returns why not, or null.
+function postProblem(req, local) {
+  if (!local) return 'only on the booth computer';
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || ''))) return 'JSON only';
+  const origin = req.headers.origin;
+  if (origin !== undefined && String(origin).toLowerCase() !== 'http://' + String(req.headers.host || '').toLowerCase()) return 'not from this page';
+  return null;
+}
+
 // ------------------------------------------------------------------ service
 class StatusService {
   constructor(configPath, htmlPath) {
@@ -926,7 +959,9 @@ class StatusService {
     this.rebuildClients();
     if (this.onConfigChange) { try { this.onConfigChange(this.cfg); } catch (e) { console.error('config change', e); } }   // the 2.1 shell: login item, update channel
   }
-  // today's service start times from the plan on screen (the shell won't apply an update overnight within 2 h of one)
+  // For the 2.2 shell's probation after an update: is this code working? (fatal = the last poll threw)
+  health() { return { fatal: !!(this.state && this.state.fatal), last_poll: this.lastPollAt || 0 }; }
+  // the service start times from the plan on screen (the shell won't install an update within 6 h before or 3 h after one)
   nextServiceStarts() {
     return ((this.pcoPlan && this.pcoPlan.times) || []).map(t => new Date(t.starts_at)).filter(d => !isNaN(d));
   }
@@ -950,6 +985,7 @@ class StatusService {
       this.state = buildState(this.cfg, ppSnap, pcoPlan, this.runsFor());
       this.runsFor().save();
     } catch (e) { this.state = { fatal: String(e), now: clockSec(new Date()) }; }
+    this.lastPollAt = Date.now();
     this.state.urls = lanAddresses().map(a => `http://${a}:${this.cfg.page_port}`);
   }
   publicSettings() {
@@ -992,9 +1028,14 @@ class StatusService {
     })();
   }
   handle(req, res) {
-    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+    // "local" = the booth Mac's own window: the request comes from this Mac AND uses this Mac's own address
+    // (127.0.0.1 / localhost), not some other name pointed at it (DNS rebinding from a web page in the booth's browser).
+    const local = isLocalRequest(req);
     const send = (code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(body); };
-    if (req.url.startsWith('/api/state')) return send(200, 'application/json', JSON.stringify({ ...this.state, can_edit: local, setup_needed: local && !this.cfg.setup_done, update: local ? (this.update || null) : null }));
+    if (req.url.startsWith('/api/state')) return send(200, 'application/json', JSON.stringify({ ...this.state, can_edit: local, setup_needed: local && !this.cfg.setup_done, update: local ? (this.update || null) : null,
+      age_ms: this.lastPollAt ? Date.now() - this.lastPollAt : null }));
+    // anything that changes something: booth Mac only, JSON only, and from this page (see postProblem)
+    if (req.method === 'POST') { const why = postProblem(req, local); if (why) return send(403, 'application/json', JSON.stringify({ error: why })); }
     if (req.url.startsWith('/api/update') && req.method === 'POST') {     // restart / check now (booth computer only)
       if (!local) return send(403, 'application/json', '{}');
       let body = ''; req.on('data', c => { body += c; }); req.on('end', () => {
@@ -1014,7 +1055,8 @@ class StatusService {
       })();
       return;
     }
-    if (req.url.startsWith('/api/unlock') && req.method === 'POST') {   // Unlock (any screen, after a confirm tap): snap to what's live
+    if (req.url.startsWith('/api/unlock') && req.method === 'POST') {   // Unlock (booth computer, after a confirm tap): snap to what's live
+      if (!local) return send(403, 'application/json', '{}');
       TRACK.unlock = true;
       return send(200, 'application/json', '{"ok":true}');
     }
@@ -1064,7 +1106,7 @@ class StatusService {
   stop() { clearTimeout(this.timer); this.server?.close(); }
 }
 
-module.exports = { StatusService, DEFAULTS, buildState, RunStore, TRACK, PCO, simName, alignOrder, manualActive, manualTimes, videoState, videoCounts, advanceFar, backMoveAllowed, videoIsItem, videoChain, slideKinds, slideWeights, weightedPos, mp4Duration, videoFilesFromIndex, videoFilesFromPro, VideoLengths };
+module.exports = { StatusService, DEFAULTS, buildState, serviceStart, isLocalRequest, postProblem, RunStore, TRACK, PCO, simName, alignOrder, manualActive, manualTimes, videoState, videoCounts, advanceFar, backMoveAllowed, videoIsItem, videoChain, slideKinds, slideWeights, weightedPos, mp4Duration, videoFilesFromIndex, videoFilesFromPro, VideoLengths };
 
 if (require.main === module) {   // node server.js [--demo]
   const svc = new StatusService(path.join(__dirname, 'dev-config.json'), path.join(__dirname, 'index.html'));
