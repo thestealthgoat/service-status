@@ -28,6 +28,14 @@ A new installer (app shell 2.2.0) plus new app code. It fixes what the review co
 **Only the booth Mac can change things.**
 - Settings, restart, demo mode and Unlock are accepted only from the booth Mac's own window: its own address, sent as JSON, from its own page. A web page open in the booth Mac's browser can't change them. Phones and TVs still read everything as before; the Unlock button now shows only on the booth Mac.
 
+**Design: the page now follows the app design standard.**
+- Cleaner, flatter look on every screen: no gradients or glows, panels set apart by tone, and the item that's on now marked by one orange bar. Orange now means only "this is the action, the selection or what's on now"; names, section headers and video lengths are plain.
+- **Light mode and increased contrast.** Each screen picks its own in **Display → Appearance**: Dark (still the default everywhere, including TVs and `/stage`), Light, or Match this device. A TV can be set from its address: `/tv?theme=light`. If a device has Increase Contrast turned on, the page uses stronger text and edges by itself.
+- **Early and late are in words**, not just green and red: order rows say "3:20 behind" or "2:10 early", Vs plan says behind / ahead / on time, and Pace says behind / ahead / on pace.
+- **Phones:** the service name wraps to two lines instead of cutting off; ProPresenter and Planning Center are spelled out (with "offline", "error" or "off" when something's wrong) on their own row; Settings is a proper icon, never an emoji.
+- **Settings is safer.** Remove token moved to the end of the Planning Center section. Removing it shows "Planning Center token removed · Undo" for 10 seconds, and Undo puts it back. Pressing Escape with unsaved changes asks "Discard your changes to Settings?" instead of throwing them away (Cancel still discards).
+- **Keyboard and screen readers:** Display and Settings act as proper dialogs (focus moves in, Tab stays inside, Escape closes, focus goes back to the button you pressed), and the phone tabs say which one is selected and work with the arrow keys.
+
 ## Your one-time steps (on your Mac, on a weekday)
 
 1. Get this branch and run the tests: `node --test tests/*.test.js` (all should pass).
