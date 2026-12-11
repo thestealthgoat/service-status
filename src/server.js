@@ -627,7 +627,12 @@ function buildState(cfg, pp, pco, store) {
   // sets the message's start time or pins its furthest slide, and the live message starts fresh at the service.
   // With no Planning Center service times there's nothing to go by: always live (as before).
   const msgLive = !start || (now >= start.getTime() && !TRACK.svcDone[dayKey + ' ' + svc]);
-  if (isMsg && slides.length) {
+  // A lower third or a one-slide title up during the message (the pastor's name, a verse) isn't the message deck:
+  // it has no points and too few slides to measure progress by, so the message stays on Planning Center's item and its
+  // start time (elapsed of planned, with its bar), whether that slide is up or cleared.
+  const pointish = sl => /^Point\s*\d+/i.test(sl.label || '') || /^Point\s*\d+/i.test(sl.group || '') || /^\d+\.\s/.test(sl.text || '');
+  const msgDeck = slides.length >= 4 || slides.some(pointish);
+  if (isMsg && slides.length && msgDeck) {
     const mk = dayKey + ' ' + (svc || '') + (msgLive ? '' : ' check') + ' ' + pid.uuid;
     if (TRACK.msgUuid !== mk) { TRACK.msgUuid = mk; TRACK.msgStarted = (TRACK.msgStarts[mk] ||= now); }
     if (msgLive && svc) TRACK.msgLast[dayKey + ' ' + svc] = now;
@@ -833,6 +838,10 @@ function buildState(cfg, pp, pco, store) {
     state.current_item_elapsed = fmtSecs(el);
     state.current_item_el_s = Math.round(el); state.current_item_len_s = r.video_len || r.length || 0;
     state.current_item_started = clock(new Date(A));
+    // no message deck up (none at all, or only a lower third): the message's % follows its planned length instead
+    if (!state.message && isMsgRow(curRow) && msgLive && !TRACK.done && state.current_item_len_s) {
+      TRACK.msgPct[mpk] = Math.min(100, 100 * el / state.current_item_len_s); state.message_pct = TRACK.msgPct[mpk];
+    }
     // projected times for what's left
     let t = TRACK.done ? TRACK.lastSeen : A + Math.max(expected(curRow), el) * 1000;
     if (!TRACK.done && isMsgRow(curRow) && msg?.projected_ts) t = Math.max(now, msg.projected_ts);
