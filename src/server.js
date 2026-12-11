@@ -933,6 +933,7 @@ function postProblem(req, local) {
 }
 
 // ------------------------------------------------------------------ service
+const PCO_UNDO_MS = 30000;   // Remove token → Undo: the page shows Undo for 10 s; the server keeps the old token a bit longer
 class StatusService {
   constructor(configPath, htmlPath) {
     this.configPath = configPath; this.htmlPath = htmlPath;
@@ -958,6 +959,18 @@ class StatusService {
     fs.writeFileSync(this.configPath, JSON.stringify(this.cfg, null, 2));
     this.rebuildClients();
     if (this.onConfigChange) { try { this.onConfigChange(this.cfg); } catch (e) { console.error('config change', e); } }   // the 2.1 shell: login item, update channel
+  }
+  // Settings → Remove Planning Center token. The page offers Undo for 10 s, so the old token is kept in memory (never on
+  // disk, never sent to a page) for a little longer than that. Undo puts it back unless a new token was entered since.
+  clearPco(patch) {
+    if (this.cfg.pco_app_id || this.cfg.pco_secret) this.pcoUndo = { pco_app_id: this.cfg.pco_app_id, pco_secret: this.cfg.pco_secret, until: Date.now() + PCO_UNDO_MS };
+    patch.pco_app_id = ''; patch.pco_secret = '';
+  }
+  restorePco(patch) {
+    const u = this.pcoUndo; this.pcoUndo = null;
+    if (!u || Date.now() > u.until || this.cfg.pco_app_id || ('pco_app_id' in patch && patch.pco_app_id)) return false;
+    patch.pco_app_id = u.pco_app_id; patch.pco_secret = u.pco_secret;
+    return true;
   }
   // For the 2.2 shell's probation after an update: is this code working? (fatal = the last poll threw)
   health() { return { fatal: !!(this.state && this.state.fatal), last_poll: this.lastPollAt || 0 }; }
@@ -1082,9 +1095,11 @@ class StatusService {
           try {
             const p = JSON.parse(body || '{}');
             if (p.pco_secret === '') delete p.pco_secret;   // blank = keep the saved secret
-            if (p.clear_pco) { p.pco_app_id = ''; p.pco_secret = ''; }
+            let restored;
+            if (p.clear_pco) this.clearPco(p);                 // Remove token: kept in memory for a short Undo
+            if (p.restore_pco) restored = this.restorePco(p);  // Undo
             this.saveConfig(p);
-            send(200, 'application/json', JSON.stringify(this.publicSettings()));
+            send(200, 'application/json', JSON.stringify(restored === undefined ? this.publicSettings() : { ...this.publicSettings(), restored }));
           } catch (e) { send(400, 'application/json', JSON.stringify({ error: String(e) })); }
         });
         return;
@@ -1106,7 +1121,7 @@ class StatusService {
   stop() { clearTimeout(this.timer); this.server?.close(); }
 }
 
-module.exports = { StatusService, DEFAULTS, buildState, serviceStart, isLocalRequest, postProblem, RunStore, TRACK, PCO, simName, alignOrder, manualActive, manualTimes, videoState, videoCounts, advanceFar, backMoveAllowed, videoIsItem, videoChain, slideKinds, slideWeights, weightedPos, mp4Duration, videoFilesFromIndex, videoFilesFromPro, VideoLengths };
+module.exports = { StatusService, PCO_UNDO_MS, DEFAULTS, buildState, serviceStart, isLocalRequest, postProblem, RunStore, TRACK, PCO, simName, alignOrder, manualActive, manualTimes, videoState, videoCounts, advanceFar, backMoveAllowed, videoIsItem, videoChain, slideKinds, slideWeights, weightedPos, mp4Duration, videoFilesFromIndex, videoFilesFromPro, VideoLengths };
 
 if (require.main === module) {   // node server.js [--demo]
   const svc = new StatusService(path.join(__dirname, 'dev-config.json'), path.join(__dirname, 'index.html'));
