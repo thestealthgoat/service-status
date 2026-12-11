@@ -310,6 +310,7 @@
   body.skin-board #list2 li.mini, body.skin-board #order li.mini { border-bottom: 0; border-radius: var(--radius-sm); }
   body.skin-board li.mini.cur { background: var(--fill-selected) !important; }
   body.skin-board .tl { height: 16px; }
+  body.skin-board aside .k { margin-top: 0; }   /* tiles line up: label at the top of every tile */
 
   /* Cards (default): soft rounded panels on the canvas; the current item has the one accent bar */
   body.skin-cards li.next, body.skin-cards li.then { background: var(--bg-1); border-radius: var(--radius-lg); margin-top: var(--space-2); border-top: 0; padding-left: var(--space-4); padding-right: var(--space-4); }
@@ -373,7 +374,7 @@
   .sgbox { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden;
     border-radius: var(--radius-lg); text-align: center; }
   .sgnow { background: var(--bg-slide); box-shadow: inset 0 0 0 1px var(--separator); }
-  .sgnext { border: 1px dashed var(--stroke-control); }
+  .sgnext { background: var(--bg-1); }
   .sgbox .tag { position: absolute; top: var(--space-2); left: var(--space-3); font-size: clamp(11px, 1.2vw, 16px); color: var(--text-2);
     text-transform: uppercase; letter-spacing: .06em; }
   .sgnow .tag { color: var(--accent); }
@@ -926,7 +927,7 @@ function renderTV(s) {
       if (m.current_text) h += '<div class="line">' + esc(m.current_text.split('\n')[0]) + '</div>';
       h += timeline(m.pct, marks, on, false);
       const pc = m.pace_secs == null ? '' : (m.pace_secs > 60 ? 'late' : 'good');
-      h += '<div class="stats"><span><b>' + Math.round(m.pct) + '%</b> through</span><span>Finish <b class="' + pc + '">' + esc(m.projected_finish || '…') + '</b></span>' +
+      h += '<div class="stats"><span><b>' + Math.round(m.pct) + '%</b> through</span><span>Finish <b class="' + pc + '">' + esc(m.projected_finish || '—') + '</b></span>' +
            (m.pace ? '<span>Pace <b class="' + pc + '">' + esc(m.pace) + paceWord(m.pace_secs) + '</b></span>' : '') + '</div>';
     } else if (dk) {
       let on = -1; dk.marks.forEach((p, i) => { if (dk.pct >= p.at - 0.01) on = i; });
