@@ -1,15 +1,15 @@
 {
-  "version": "2.1.1",
+  "version": "2.1.2",
   "min_shell": "2.0.0",
-  "notes": "Order of service: an item opened early (before the service) no longer holds the songs; moving on through earlier items in order lets go of a wrong item; Next Steps now closes at the end of the service.",
+  "notes": "Phones: Now, Full order and Confidence monitor are now a tab bar along the bottom of the screen, with icons, sitting on the bottom edge (also when opened from a Home Screen icon). Sideways, the bar is slimmer with the labels beside the icons.",
   "files": {
     "server.js": {
-      "url": "https://raw.githubusercontent.com/thestealthgoat/service-status/main/update/files/2.1.1/server.js",
+      "url": "https://raw.githubusercontent.com/thestealthgoat/service-status/main/update/files/2.1.2/server.js",
       "sha256": "bfc36b44afd44c90a0152ff3c386064c511a3af2a9c0f1de9e608b48efb8ead5"
     },
     "index.html": {
-      "url": "https://raw.githubusercontent.com/thestealthgoat/service-status/main/update/files/2.1.1/index.html",
-      "sha256": "f048f982f34067eb489f9bbd132b5e339adc1b959ba6c1e3aef5c9a24c11d335"
+      "url": "https://raw.githubusercontent.com/thestealthgoat/service-status/main/update/files/2.1.2/index.html",
+      "sha256": "d8df29482a07baa4bfbe87fa35bd1c388e66cd0db0ea2695e52fc389d776ae58"
     }
   }
 }
